@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>bioRxiv Scanner Test — Progressive Loading</title>
+<style>
+  :root {
+    --bg: #fafaf9;
+    --card: #fff;
+    --text: #292524;
+    --muted: #78716c;
+    --border: #e7e5e4;
+    --amber: #d97706;
+    --blue: #2563eb;
+    --green: #16a34a;
+    --red: #dc2626;
+    --radius: 8px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.6;
+    max-width: 900px; margin: 0 auto; padding: 1.5rem;
+  }
+  header {
+    margin-bottom: 1.5rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid var(--border);
+  }
+  h1 { font-size: 1.5rem; margin-bottom: 0.25rem; }
+  .subtitle { color: var(--muted); font-size: 0.875rem; }
+
+  /* Controls */
+  .controls {
+    display: flex; gap: 0.75rem; align-items: end; flex-wrap: wrap;
+    margin-bottom: 1rem;
+    padding: 1rem; background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .control-group { display: flex; flex-direction: column; gap: 0.25rem; }
+  .control-group label { font-size: 0.75rem; font-weight: 600; color: var(--muted); text-transform: uppercase; }
+  .control-group input, .control-group select {
+    padding: 0.4rem 0.5rem; border: 1px solid var(--border); border-radius: 4px;
+    font-size: 0.875rem; font-family: inherit;
+  }
+  .btn {
+    padding: 0.5rem 1.25rem; border: none; border-radius: 4px;
+    font-size: 0.875rem; font-weight: 600; cursor: pointer;
+    font-family: inherit; transition: opacity 0.15s;
+  }
+  .btn:hover { opacity: 0.85; }
+  .btn-primary { background: var(--blue); color: #fff; }
+  .btn-danger { background: var(--red); color: #fff; }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  /* Progress */
+  .progress-panel {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 1rem; margin-bottom: 1rem;
+    display: none;
+  }
+  .progress-panel.active { display: block; }
+  .progress-bar-outer {
+    height: 8px; background: var(--border); border-radius: 4px;
+    margin: 0.75rem 0; overflow: hidden;
+  }
+  .progress-bar-inner {
+    height: 100%; background: var(--blue); border-radius: 4px;
+    transition: width 0.3s; width: 0%;
+  }
+  .stats {
+    display: flex; gap: 1.5rem; flex-wrap: wrap;
+    font-size: 0.875rem; color: var(--muted);
+  }
+  .stats strong { color: var(--text); }
+  .stats .kept strong { color: var(--green); }
+  .status-msg { font-size: 0.8rem; color: var(--muted); margin-top: 0.5rem; }
+
+  /* Results */
+  .results-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 0.75rem;
+  }
+  .results-count { font-size: 0.875rem; color: var(--muted); }
+  .paper-card {
+    background: var(--card); border: 1px solid var(--border);
+    border-left: 3px solid var(--amber); border-radius: var(--radius);
+    padding: 0.75rem 1rem; margin-bottom: 0.5rem;
+    transition: border-color 0.2s;
+    animation: slideIn 0.3s ease-out;
+  }
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateY(-8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .paper-card .title {
+    font-weight: 600; font-size: 0.95rem; margin-bottom: 0.25rem;
+  }
+  .paper-card .title a {
+    color: var(--text); text-decoration: none;
+  }
+  .paper-card .title a:hover { text-decoration: underline; color: var(--blue); }
+  .paper-card .meta {
+    font-size: 0.75rem; color: var(--muted);
+    display: flex; gap: 0.5rem; flex-wrap: wrap;
+  }
+  .paper-card .score {
+    display: inline-block; background: var(--amber); color: #fff;
+    font-size: 0.7rem; font-weight: 700; padding: 0.1rem 0.4rem;
+    border-radius: 3px; margin-right: 0.25rem;
+  }
+  .paper-card .topics {
+    font-size: 0.75rem; color: var(--amber); margin-top: 0.25rem;
+  }
+  .paper-card .abstract {
+    font-size: 0.8rem; color: var(--muted); margin-top: 0.35rem;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .empty-state {
+    text-align: center; padding: 3rem 1rem; color: var(--muted);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🧪 bioRxiv Scanner — Progressive Loading Test</h1>
+  <p class="subtitle">Fetches papers live from the bioRxiv API, scores them with keyword regex, and streams results as they arrive.</p>
+</header>
+
+<div class="controls" id="controls">
+  <div class="control-group">
+    <label for="days">Days back</label>
+    <select id="days">
+      <option value="1">1 day (~260)</option>
+      <option value="3">3 days (~790)</option>
+      <option value="7" selected>7 days (~1,840)</option>
+    </select>
+  </div>
+  <div class="control-group">
+    <label for="minScore">Min score</label>
+    <input type="number" id="minScore" value="3" min="1" max="20" style="width:60px">
+  </div>
+  <div class="control-group">
+    <label for="concurrency">Parallel pages</label>
+    <select id="concurrency">
+      <option value="1">1 (slow)</option>
+      <option value="2">2</option>
+      <option value="3" selected>3 (balanced)</option>
+      <option value="5">5 (fast)</option>
+    </select>
+  </div>
+  <button class="btn btn-primary" id="btnStart" onclick="startScan()">▶ Start Scan</button>
+  <button class="btn btn-danger" id="btnStop" onclick="stopScan()" disabled>⏹ Stop</button>
+</div>
+
+<div class="progress-panel" id="progressPanel">
+  <div class="stats">
+    <span>📄 Fetched: <strong id="statFetched">0</strong></span>
+    <span>🎯 Scored ≥ threshold: <span class="kept"><strong id="statKept">0</strong></span></span>
+    <span>📊 Pages: <strong id="statPages">0</strong></span>
+    <span>⏱ Elapsed: <strong id="statTime">0s</strong></span>
+  </div>
+  <div class="progress-bar-outer">
+    <div class="progress-bar-inner" id="progressBar"></div>
+  </div>
+  <div class="status-msg" id="statusMsg">Starting…</div>
+</div>
+
+<div class="results-header">
+  <h2>Results <span class="results-count" id="resultsCount"></span></h2>
+</div>
+<div id="results"></div>
+
+<script>
+// ── Keyword scorer (translated from common.py) ──────────────────────────
+const TOPICS = {
+  "protein-ligand hit discovery": [
+    [/\b(hit|hits|hit discovery|hit identification)\b/i, 3],
+    [/\b(fragment screening|fragment based|FBLD|FBDD)\b/i, 3],
+    [/\b(binding affinity|binding free energy|binding pose)\b/i, 2],
+    [/\b(protein[\- ]?ligand|ligand binding|ligand-protein)\b/i, 2],
+    [/\b(thermal shift|differential scanning fluorimetry|DSF|SPR|ITC)\b/i, 2],
+    [/\b(crystal structure|co[\- ]?crystal|x[\- ]ray structure)\b/i, 1],
+    [/\b(affinity|Kd|Ki|IC50|EC50)\b/i, 1],
+  ],
+  "machine learning for comp chem": [
+    [/\b(machine learning|deep learning|neural network|graph neural|GNN|transformer)\b/i, 3],
+    [/\b(reinforcement learning|self[\- ]?supervised|contrastive learning)\b/i, 2],
+    [/\b(generative model|generative chemist|de novo design|molecule generation)\b/i, 3],
+    [/\b(active learning|bayesian optimization|QSAR)\b/i, 2],
+    [/\b(chemical space|molecular representation|molecular embedding|fingerprint)\b/i, 2],
+    [/\b(rdkit|RDKit|SMILES|SELFIES|InChI)\b/i, 2],
+    [/\b(protein structure prediction|AlphaFold|ESMFold|fold)\b/i, 1],
+    [/\b(docking|docking score|pose prediction)\b/i, 2],
+    [/\b(free energy perturbation|FEP|relative binding free energy|RBFE|ABFE)\b/i, 3],
+  ],
+  "computational medicinal chemistry": [
+    [/\b(medici(nal|ne) chemist|drug design|lead optimization|lead optimisation)\b/i, 3],
+    [/\b(structure[\- ]?based drug design|SBDD|ligand[\- ]?based drug design|LBDD)\b/i, 3],
+    [/\b(docking|virtual screening|pharmacophore)\b/i, 2],
+    [/\b(molecular dynamics|MD simulation|free energy|enhanced sampling)\b/i, 2],
+    [/\b(scaffold|bioisostere|lead[\- ]?like|drug[\- ]?like)\b/i, 2],
+    [/\b(QM\/MM|quantum mechanics|DFT|semiempirical)\b/i, 1],
+    [/\b(selectivity|off[\- ]?target|ADMET|DMPK|pharmacokinetics)\b/i, 1],
+  ],
+  "ultra large virtual screening": [
+    [/\b(ultra[\- ]?large|billion|zinc|make[\- ]?it[\- ]?on demand|Enamine REAL)\b/i, 3],
+    [/\b(virtual screening|compound library|chemical library|enumeration)\b/i, 2],
+    [/\b(HTE|high[\- ]?throughput|HTS)\b/i, 1],
+    [/\b(docking at scale|distributed docking|GPU docking)\b/i, 3],
+  ],
+  "first in class / emerging targets": [
+    [/\b(first[\- ]?in[\- ]?class)\b/i, 3],
+    [/\b(novel target|emerging target|undrugged|undruggable)\b/i, 3],
+    [/\b(protein degradation|PROTAC|molecular glue|covalent inhibitor)\b/i, 2],
+    [/\b(allosteric|cryptic pocket|cryptic site)\b/i, 2],
+    [/\b(chemical probe|chemogenomic|target engagement)\b/i, 2],
+  ],
+};
+
+function scorePaper(title, abstract) {
+  const text = title + '\n' + (abstract || '');
+  let total = 0;
+  const matched = [];
+  const topicScores = [];
+  for (const [topic, patterns] of Object.entries(TOPICS)) {
+    let ts = 0;
+    for (const [pat, w] of patterns) {
+      if (pat.test(text)) ts += w;
+    }
+    if (ts > 0) {
+      matched.push(topic);
+      total += ts;
+      topicScores.push([topic, ts]);
+    }
+  }
+  return { total, matched, topicScores };
+}
+
+// ── Globals ─────────────────────────────────────────────────────────────
+let abortController = null;
+let timerStart = 0;
+
+// ── API fetch ───────────────────────────────────────────────────────────
+async function fetchPage(from, to, cursor, signal) {
+  const url = `https://api.biorxiv.org/details/biorxiv/${from}/${to}/${cursor}`;
+  const resp = await fetch(url, { signal });
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  return resp.json();
+}
+
+// ── Render helpers ──────────────────────────────────────────────────────
+function biorxivUrl(doi) {
+  if (doi && doi.startsWith('10.1101/')) {
+    return `https://www.biorxiv.org/content/${doi}`;
+  }
+  return `https://doi.org/${doi || ''}`;
+}
+
+function formatDate(dateStr) {
+  if (!dateStr) return '';
+  const d = new Date(dateStr);
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function truncateAbstract(text, maxLen = 300) {
+  if (!text) return '';
+  text = text.replace(/\s+/g, ' ').trim();
+  if (text.length <= maxLen) return text;
+  return text.slice(0, maxLen).replace(/\s+\S*$/, '') + ' …';
+}
+
+let renderedPapers = [];
+
+function renderPaperCard(paper, score) {
+  const card = document.createElement('div');
+  card.className = 'paper-card';
+  card.id = 'paper-' + paper.doi.replace(/[^a-zA-Z0-9]/g, '_');
+
+  const title = (paper.title || '').trim().replace(/\.$/, '');
+  const url = biorxivUrl(paper.doi);
+  const topics = score.matched.slice(0, 3).map(t => t.split(' ').slice(0, 3).join(' ')).join(' · ');
+
+  card.innerHTML = `
+    <div class="title">
+      <span class="score">${score.total}</span>
+      <a href="${url}" target="_blank" rel="noopener">${escapeHtml(title)}</a>
+    </div>
+    <div class="meta">
+      <span>📅 ${formatDate(paper.date)}</span>
+      <span>📂 ${escapeHtml(paper.category || '—')}</span>
+      <span>🔗 ${paper.doi}</span>
+    </div>
+    <div class="topics">${escapeHtml(topics)}</div>
+    <div class="abstract">${escapeHtml(truncateAbstract(paper.abstract))}</div>
+  `;
+  return card;
+}
+
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+function addPaperToResults(paper, score) {
+  renderedPapers.push({ paper, score });
+  // Keep sorted by score desc
+  renderedPapers.sort((a, b) => b.score.total - a.score.total);
+
+  const resultsDiv = document.getElementById('results');
+  resultsDiv.innerHTML = '';
+  for (const { paper: p, score: s } of renderedPapers) {
+    resultsDiv.appendChild(renderPaperCard(p, s));
+  }
+
+  document.getElementById('resultsCount').textContent =
+    `(${renderedPapers.length} shown)`;
+}
+
+// ── Main scan loop ──────────────────────────────────────────────────────
+async function startScan() {
+  // Reset state
+  abortController = new AbortController();
+  const signal = abortController.signal;
+  timerStart = Date.now();
+  renderedPapers = [];
+  document.getElementById('results').innerHTML = '';
+  document.getElementById('resultsCount').textContent = '';
+
+  const days = parseInt(document.getElementById('days').value);
+  const minScore = parseInt(document.getElementById('minScore').value);
+  const concurrency = parseInt(document.getElementById('concurrency').value);
+
+  const toDate = new Date().toISOString().slice(0, 10);
+  const fromDate = new Date(Date.now() - days * 86400 * 1000).toISOString().slice(0, 10);
+
+  // UI state
+  document.getElementById('btnStart').disabled = true;
+  document.getElementById('btnStop').disabled = false;
+  document.getElementById('progressPanel').classList.add('active');
+  document.getElementById('statFetched').textContent = '0';
+  document.getElementById('statKept').textContent = '0';
+  document.getElementById('statPages').textContent = '0';
+  document.getElementById('statTime').textContent = '0s';
+  document.getElementById('progressBar').style.width = '0%';
+
+  let totalFetched = 0;
+  let totalKept = 0;
+  let pagesDone = 0;
+  let totalPapers = null; // will be set from first API response
+  let cursor = 0;
+  let done = false;
+
+  const statusEl = document.getElementById('statusMsg');
+  const timerInterval = setInterval(() => {
+    const elapsed = Math.floor((Date.now() - timerStart) / 1000);
+    document.getElementById('statTime').textContent = elapsed + 's';
+  }, 500);
+
+  try {
+    while (!done && !signal.aborted) {
+      // Fetch a batch of pages concurrently
+      const batchPromises = [];
+      for (let i = 0; i < concurrency; i++) {
+        batchPromises.push(fetchPage(fromDate, toDate, cursor + i * 30, signal));
+      }
+
+      statusEl.textContent = `Fetching pages ${pagesDone + 1}–${pagesDone + concurrency}…`;
+      const batchResults = await Promise.all(batchPromises);
+      signal.throwIfAborted();
+
+      let batchEmpty = true;
+      for (const page of batchResults) {
+        pagesDone++;
+        const msg = page.messages && page.messages[0];
+        const collection = page.collection || [];
+
+        if (totalPapers === null && msg && msg.total) {
+          totalPapers = parseInt(msg.total);
+        }
+
+        if (collection.length === 0) {
+          batchEmpty = batchEmpty && true;
+          continue;
+        }
+        batchEmpty = false;
+
+        for (const paper of collection) {
+          totalFetched++;
+          const score = scorePaper(paper.title || '', paper.abstract || '');
+          if (score.total >= minScore) {
+            totalKept++;
+            paper._score = score.total;
+            paper._matched = score.matched;
+            addPaperToResults(paper, score);
+          }
+        }
+
+        // Check if this page was the last one
+        if (collection.length < 30) {
+          done = true;
+        }
+      }
+
+      // Update progress
+      document.getElementById('statFetched').textContent = totalFetched.toLocaleString();
+      document.getElementById('statKept').textContent = totalKept;
+      document.getElementById('statPages').textContent = pagesDone;
+      if (totalPapers) {
+        const pct = Math.min(100, Math.round((totalFetched / totalPapers) * 100));
+        document.getElementById('progressBar').style.width = pct + '%';
+      }
+
+      if (batchEmpty) {
+        done = true;
+      }
+
+      cursor += concurrency * 30;
+
+      // Check if we've fetched everything
+      if (totalPapers && totalFetched >= totalPapers) {
+        done = true;
+      }
+    }
+
+    if (signal.aborted) {
+      statusEl.textContent = `Stopped after ${pagesDone} pages. Fetched ${totalFetched.toLocaleString()} papers, kept ${totalKept}.`;
+    } else {
+      statusEl.textContent = `✅ Done! ${pagesDone} pages, ${totalFetched.toLocaleString()} papers fetched, ${totalKept} scored ≥ ${minScore}.`;
+    }
+
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      statusEl.textContent = `Stopped after ${pagesDone} pages. Fetched ${totalFetched.toLocaleString()} papers, kept ${totalKept}.`;
+    } else {
+      statusEl.textContent = `❌ Error: ${err.message}`;
+      console.error(err);
+    }
+  } finally {
+    clearInterval(timerInterval);
+    document.getElementById('btnStart').disabled = false;
+    document.getElementById('btnStop').disabled = true;
+    const elapsed = Math.floor((Date.now() - timerStart) / 1000);
+    document.getElementById('statTime').textContent = elapsed + 's';
+  }
+}
+
+function stopScan() {
+  if (abortController) {
+    abortController.abort();
+  }
+}
+
+document.getElementById('btnStop').addEventListener('click', stopScan);
+</script>
+
+</body>
+</html>

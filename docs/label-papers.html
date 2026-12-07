@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Label Papers — Live Feed</title>
+<style>
+  :root {
+    --bg: #fafaf9; --card: #fff; --text: #292524; --muted: #78716c;
+    --border: #e7e5e4; --blue: #2563eb; --green: #16a34a;
+    --red: #dc2626; --amber: #d97706; --radius: 8px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.6;
+    max-width: 850px; margin: 0 auto; padding: 1rem 1.5rem;
+  }
+
+  /* ── Header ── */
+  header {
+    display: flex; justify-content: space-between; align-items: baseline;
+    flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem;
+  }
+  h1 { font-size: 1.25rem; }
+  .key-hints {
+    font-size: 0.7rem; color: var(--muted);
+  }
+  .kbd {
+    display: inline-block; background: #f3f4f6; border: 1px solid #d1d5db;
+    border-radius: 3px; padding: 0.1rem 0.35rem; font-size: 0.65rem;
+    font-family: monospace; margin: 0 0.15rem;
+  }
+
+  /* ── Control bar ── */
+  .control-bar {
+    display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;
+    padding: 0.6rem 0.75rem; background: var(--card);
+    border: 1px solid var(--border); border-radius: var(--radius);
+    margin-bottom: 0.75rem; font-size: 0.8rem;
+  }
+  .btn {
+    padding: 0.4rem 0.85rem; border: none; border-radius: 4px;
+    font-size: 0.8rem; font-weight: 600; cursor: pointer;
+    font-family: inherit; white-space: nowrap; transition: opacity 0.15s;
+  }
+  .btn:hover { opacity: 0.85; }
+  .btn:disabled { opacity: 0.35; cursor: not-allowed; }
+  .btn-primary { background: var(--blue); color: #fff; }
+  .btn-outline { background: var(--card); color: var(--blue); border: 1px solid var(--blue); }
+  .btn-success { background: var(--green); color: #fff; }
+  .btn-danger { background: var(--red); color: #fff; }
+  .btn-sm { padding: 0.25rem 0.6rem; font-size: 0.72rem; }
+  select {
+    padding: 0.35rem 0.5rem; border: 1px solid var(--border);
+    border-radius: 4px; font-size: 0.8rem; font-family: inherit; background: var(--card);
+  }
+  .spacer { flex: 1; }
+
+  /* ── Stats row ── */
+  .stat-row {
+    display: flex; gap: 1.25rem; flex-wrap: wrap; font-size: 0.78rem;
+    color: var(--muted); padding: 0.4rem 0;
+  }
+  .stat-row strong { color: var(--text); }
+  .stat-yes strong { color: var(--green); }
+  .stat-no strong { color: var(--red); }
+  .stat-buffer strong { color: var(--blue); }
+
+  .live-dot {
+    display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    margin-right: 0.3rem; vertical-align: middle;
+  }
+  .live-dot.fetching { background: var(--blue); animation: pulse 1s infinite; }
+  .live-dot.done { background: var(--green); }
+  .live-dot.idle { background: var(--border); }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; } 50% { opacity: 0.3; }
+  }
+
+  /* ── Paper cards ── */
+  #paperList {
+    display: flex; flex-direction: column; gap: 0.6rem;
+  }
+  .paper-card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 1rem;
+    transition: all 0.2s; position: relative;
+  }
+  .paper-card.focused {
+    border-color: var(--blue);
+    box-shadow: 0 0 0 2px rgba(37,99,235,0.15);
+  }
+  .paper-card.labeled-yes { border-left: 3px solid var(--green); opacity: 0.7; }
+  .paper-card.labeled-no { border-left: 3px solid var(--red); opacity: 0.7; }
+  .paper-card.removing {
+    transform: translateX(40px); opacity: 0; max-height: 0;
+    padding: 0 1rem; margin: 0; overflow: hidden;
+  }
+
+  .paper-card .card-top {
+    display: flex; justify-content: space-between; align-items: flex-start;
+    gap: 0.5rem; margin-bottom: 0.3rem;
+  }
+  .paper-card .title {
+    font-weight: 600; font-size: 0.9rem; flex: 1;
+  }
+  .paper-card .title a { color: var(--text); text-decoration: none; }
+  .paper-card .title a:hover { text-decoration: underline; color: var(--blue); }
+  .paper-card .meta {
+    font-size: 0.7rem; color: var(--muted);
+    display: flex; gap: 0.75rem; flex-wrap: wrap;
+    margin-bottom: 0.4rem;
+  }
+  .paper-card .abstract {
+    font-size: 0.78rem; color: var(--muted); line-height: 1.5;
+    max-height: 7em; overflow-y: auto; white-space: pre-wrap;
+    padding-right: 0.25rem;
+    transition: max-height 0.3s;
+  }
+  .paper-card .abstract.expanded { max-height: none; }
+  .abstract-toggle {
+    font-size: 0.7rem; color: var(--blue); cursor: pointer;
+    background: none; border: none; font-family: inherit;
+    padding: 0.2rem 0 0; display: block;
+  }
+
+  .paper-card .actions {
+    display: flex; gap: 0.35rem; margin-top: 0.5rem;
+  }
+  .labeled-tag {
+    font-size: 0.7rem; font-weight: 600; padding: 0.15rem 0.4rem;
+    border-radius: 3px;
+  }
+  .tag-yes { background: #dcfce7; color: #166534; }
+  .tag-no { background: #fee2e2; color: #991b1b; }
+
+  /* ── Empty / loading ── */
+  .empty-state {
+    text-align: center; padding: 3rem 1rem; color: var(--muted);
+  }
+  .empty-state h3 { margin-bottom: 0.5rem; color: var(--text); }
+  .spinner {
+    display: inline-block; width: 1rem; height: 1rem;
+    border: 2px solid var(--border); border-top: 2px solid var(--blue);
+    border-radius: 50%; animation: spin 0.6s linear infinite;
+    vertical-align: middle; margin-right: 0.35rem;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── Export/Import modal ── */
+  .modal-overlay {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.3);
+    z-index: 100; justify-content: center; align-items: center;
+  }
+  .modal-overlay.open { display: flex; }
+  .modal {
+    background: var(--card); border-radius: var(--radius); padding: 1.5rem;
+    max-width: 400px; width: 90%; box-shadow: 0 4px 24px rgba(0,0,0,0.15);
+  }
+  .modal h3 { margin-bottom: 0.75rem; }
+  .modal textarea {
+    width: 100%; height: 150px; font-size: 0.75rem; font-family: monospace;
+    border: 1px solid var(--border); border-radius: 4px; padding: 0.5rem;
+    resize: vertical;
+  }
+  .modal .modal-actions { display: flex; gap: 0.5rem; margin-top: 0.75rem; justify-content: flex-end; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🏷️ Label Papers</h1>
+  <span class="key-hints">
+    <span class="kbd">Y</span> yes &nbsp;
+    <span class="kbd">N</span> no &nbsp;
+    <span class="kbd">S</span> skip &nbsp;
+    <span class="kbd">J</span>/<span class="kbd">K</span> nav
+  </span>
+</header>
+
+<div class="control-bar" id="controlBar">
+  <button class="btn btn-outline btn-sm" id="btnPause" onclick="togglePause()" style="display:none">⏸ Pause</button>
+  <select id="fetchDays" onchange="restartFetch()">
+    <option value="1">1 day</option>
+    <option value="2">2 days</option>
+    <option value="3">3 days</option>
+    <option value="7" selected>7 days</option>
+  </select>
+  <span class="spacer"></span>
+  <span id="fetchStatus" style="font-size:0.75rem; color:var(--muted)">
+    <span class="live-dot idle"></span> Starting…
+  </span>
+  <span class="spacer"></span>
+  <button class="btn btn-outline btn-sm" onclick="showExportModal()">📤 Export</button>
+  <button class="btn btn-outline btn-sm" onclick="showImportModal()">📥 Import</button>
+</div>
+
+<div class="stat-row" id="statRow" style="display:none">
+  <span class="stat-buffer">📥 Buffer: <strong id="statBuffer">0</strong></span>
+  <span class="stat-yes">👍 Yes: <strong id="statYes">0</strong></span>
+  <span class="stat-no">👎 No: <strong id="statNo">0</strong></span>
+  <span>⏭ Skip: <strong id="statSkip">0</strong></span>
+  <span>📄 Total fetched: <strong id="statTotal">0</strong></span>
+</div>
+
+<div id="paperList"></div>
+<details id="debugPanel" style="margin-top:0.5rem;font-size:0.7rem;color:var(--muted)">
+  <summary style="cursor:pointer">📋 Fetch log (<span id="logCount">0</span>)</summary>
+  <pre id="logContent" style="max-height:160px;overflow-y:auto;background:var(--card);border:1px solid var(--border);border-radius:4px;padding:0.4rem;white-space:pre-wrap;font-family:monospace;margin:0"></pre>
+</details>
+<div id="emptyMsg" class="empty-state">
+  <h3><span class="spinner"></span> Fetching papers…</h3>
+  <p>Papers will appear here as they stream in from bioRxiv.</p>
+  <p style="font-size:0.8rem;margin-top:0.5rem">You can start labeling as soon as the first papers arrive.</p>
+</div>
+
+<!-- Export modal -->
+<div class="modal-overlay" id="exportModal">
+  <div class="modal">
+    <h3>📤 Export Labels</h3>
+    <textarea id="exportText" readonly></textarea>
+    <div class="modal-actions">
+      <button class="btn btn-outline btn-sm" onclick="closeExportModal()">Close</button>
+      <button class="btn btn-primary btn-sm" onclick="downloadExport()">Download JSON</button>
+    </div>
+  </div>
+</div>
+
+<!-- Import modal -->
+<div class="modal-overlay" id="importModal">
+  <div class="modal">
+    <h3>📥 Import Labels</h3>
+    <p style="font-size:0.8rem;color:var(--muted);margin-bottom:0.75rem">
+      Paste a labels JSON array or select a file.</p>
+    <textarea id="importText" placeholder='[{"doi":"...","interesting":true}, ...]'></textarea>
+    <div class="modal-actions">
+      <button class="btn btn-outline btn-sm" onclick="document.getElementById('importFile').click()">Select file</button>
+      <input type="file" id="importFile" accept=".json" style="display:none" onchange="handleImportFile(this)">
+      <button class="btn btn-outline btn-sm" onclick="closeImportModal()">Cancel</button>
+      <button class="btn btn-primary btn-sm" onclick="doImport()">Import</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── Storage ─────────────────────────────────────────────────────────────
+const LS_LABELS = 'biorxiv_labels_v3';
+
+function loadLabels() {
+  try { return JSON.parse(localStorage.getItem(LS_LABELS) || '{}'); }
+  catch { return {}; }
+}
+function saveLabels(labels) {
+  try {
+    localStorage.setItem(LS_LABELS, JSON.stringify(labels));
+  } catch (e) {
+    addLog('ERROR saving labels: ' + e.message);
+    alert('localStorage is full! Export your labels, then clear some browser data.');
+  }
+}
+function getLabel(doi) { return loadLabels()[doi] || null; }
+function setLabel(doi, val, paperMeta) {
+  const labels = loadLabels();
+  labels[doi] = {
+    v: val,
+    ts: new Date().toISOString(),
+    title: paperMeta?.title || labels[doi]?.title || '',
+    abstract: paperMeta?.abstract || labels[doi]?.abstract || '',
+    category: paperMeta?.category || labels[doi]?.category || '',
+    date: paperMeta?.date || labels[doi]?.date || '',
+  };
+  saveLabels(labels);
+}
+
+// ── State ───────────────────────────────────────────────────────────────
+let buffer = [];       // unlabeled papers ready to show
+let focusedIdx = 0;
+let fetchState = 'idle'; // idle | fetching | done
+let fetchAbort = null;
+let totalFetched = 0;
+let totalPages = 0;
+let fetchLog = [];
+
+function addLog(msg) {
+  const ts = new Date().toLocaleTimeString();
+  fetchLog.push(`[${ts}] ${msg}`);
+  if (fetchLog.length > 60) fetchLog.shift();
+  const el = document.getElementById('logContent');
+  const cnt = document.getElementById('logCount');
+  if (el) el.textContent = fetchLog.join('\n');
+  if (cnt) cnt.textContent = fetchLog.length;
+  console.log('[fetcher]', msg);
+}
+
+// ── API ─────────────────────────────────────────────────────────────────
+async function fetchPage(from, to, cursor, signal) {
+  const url = `https://api.biorxiv.org/details/biorxiv/${from}/${to}/${cursor}`;
+  const resp = await fetch(url, { signal });
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  return resp.json();
+}
+
+// ── Background fetcher ──────────────────────────────────────────────────
+let totalAvailable = null; // total papers in API window
+
+async function startFetching() {
+  if (fetchState === 'fetching') return;
+
+  if (fetchAbort) fetchAbort.abort();
+  fetchAbort = new AbortController();
+  const signal = fetchAbort.signal;
+
+  const days = parseInt(document.getElementById('fetchDays').value);
+  const toDate = new Date().toISOString().slice(0, 10);
+  const fromDate = new Date(Date.now() - days * 86400 * 1000).toISOString().slice(0, 10);
+
+  fetchLog = [];
+  fetchState = 'fetching';
+  totalFetched = 0;
+  totalPages = 0;
+  totalAvailable = null;
+  updateStatus();
+
+  document.getElementById('btnPause').style.display = '';
+  document.getElementById('btnPause').textContent = '⏸ Pause';
+
+  let cursor = 0;
+  let done = false;
+  const CONCURRENCY = 3;
+
+  addLog(`Start: ${fromDate} → ${toDate}, concurrency=${CONCURRENCY}`);
+
+  try {
+    while (!done && !signal.aborted) {
+      try {
+      // Build promises for this batch
+      const pagePromises = [];
+      for (let i = 0; i < CONCURRENCY; i++) {
+        pagePromises.push(
+          fetchPage(fromDate, toDate, cursor + i * 30, signal)
+            .then(data => ({ ok: true, cursor: cursor + i * 30, data }))
+            .catch(err => ({ ok: false, cursor: cursor + i * 30, error: err.message }))
+        );
+      }
+
+      addLog(`Fetching cursor ${cursor} (${CONCURRENCY} pages)…`);
+      const settled = await Promise.all(pagePromises);
+      signal.throwIfAborted();
+
+      let batchHadData = false;
+
+      for (const result of settled) {
+        if (!result.ok) {
+          addLog(`  ✗ cursor ${result.cursor} FAIL: ${result.error}`);
+          totalPages++;
+          continue;
+        }
+
+        totalPages++;
+        const collection = result.data.collection || [];
+
+        if (totalAvailable === null && result.data.messages && result.data.messages[0]) {
+          totalAvailable = parseInt(result.data.messages[0].total) || null;
+          addLog(`  Total available in window: ${totalAvailable}`);
+        }
+
+        if (collection.length === 0) {
+          addLog(`  cursor ${result.cursor} EMPTY → done`);
+          done = true;
+          continue;
+        }
+
+        addLog(`  cursor ${result.cursor} OK: ${collection.length} papers (totalFetched now ${totalFetched + collection.length})`);
+        batchHadData = true;
+
+        const newPapers = [];
+        for (const raw of collection) {
+          newPapers.push({
+            doi: raw.doi,
+            title: (raw.title || '').trim(),
+            abstract: (raw.abstract || '').replace(/\s+/g, ' ').trim(),
+            category: raw.category || '',
+            date: raw.date || '',
+            authors: raw.authors || '',
+            version: raw.version || '',
+          });
+        }
+
+        const labels = loadLabels();
+        for (const p of newPapers) {
+          totalFetched++;
+          if (!labels[p.doi]) {
+            buffer.push(p);
+          }
+        }
+
+        if (collection.length < 30) {
+          addLog(`  cursor ${result.cursor} PARTIAL (${collection.length}) → last page`);
+          done = true;
+        }
+      }
+
+      updateStatus();
+      renderPaperList();
+
+      cursor += CONCURRENCY * 30;
+
+      if (totalAvailable && totalFetched >= totalAvailable) {
+        addLog(`Fetched all ${totalAvailable} papers → done`);
+        done = true;
+      }
+      if (!batchHadData) {
+        addLog('No data in batch → done');
+        done = true;
+      }
+
+      if (!done) {
+        addLog(`Next batch at cursor ${cursor}…`);
+        await sleep(600);
+      }
+      } catch (innerErr) {
+        addLog(`ERROR in batch: ${innerErr.message}`);
+        throw innerErr;
+      }
+    }
+
+  } catch (err) {
+    if (err.name !== 'AbortError') {
+      console.error('Fetch error:', err);
+    }
+  } finally {
+    if (!signal.aborted) {
+      addLog(`DONE. totalFetched=${totalFetched}, pages=${totalPages}`);
+      fetchState = 'done';
+    } else {
+      addLog('ABORTED by user.');
+    }
+    updateStatus();
+    document.getElementById('btnPause').textContent = signal.aborted ? '▶ Resume' : '▶ Resume';
+    document.getElementById('btnPause').style.display = '';
+    renderPaperList();
+  }
+}
+
+function stopFetching() {
+  if (fetchAbort) fetchAbort.abort();
+  fetchState = 'idle';
+  updateStatus();
+  document.getElementById('btnPause').textContent = '▶ Resume';
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+// ── Render ──────────────────────────────────────────────────────────────
+function biorxivUrl(doi) {
+  if (doi && doi.startsWith('10.1101/')) return `https://www.biorxiv.org/content/${doi}`;
+  return `https://doi.org/${doi || ''}`;
+}
+function fmtDate(d) {
+  if (!d) return '';
+  return new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+function esc(s) {
+  const el = document.createElement('div');
+  el.textContent = s;
+  return el.innerHTML;
+}
+
+function renderPaperList() {
+  const list = document.getElementById('paperList');
+  const emptyMsg = document.getElementById('emptyMsg');
+  const labels = loadLabels();
+
+  // Update stats
+  let yes = 0, no = 0, skip = 0;
+  for (const v of Object.values(labels)) {
+    if (v.v === true) yes++;
+    else if (v.v === false) no++;
+    else skip++;
+  }
+  document.getElementById('statYes').textContent = yes;
+  document.getElementById('statNo').textContent = no;
+  document.getElementById('statSkip').textContent = skip;
+  document.getElementById('statBuffer').textContent = buffer.length;
+  document.getElementById('statTotal').textContent = totalFetched;
+  document.getElementById('statRow').style.display = (totalFetched > 0 || Object.keys(labels).length > 0) ? 'flex' : 'none';
+
+  if (buffer.length === 0) {
+    list.innerHTML = '';
+    emptyMsg.style.display = 'block';
+    if (fetchState === 'done' && totalFetched > 0) {
+      emptyMsg.innerHTML = '<h3>🎉 All papers labeled!</h3><p>Fetch more papers or adjust the date range.</p>';
+    } else if (fetchState === 'fetching') {
+      emptyMsg.innerHTML = '<h3><span class="spinner"></span> Waiting for papers…</h3><p>Papers will appear as they arrive from bioRxiv.</p>';
+    } else if (totalFetched === 0) {
+      emptyMsg.innerHTML = '<h3>No papers in buffer</h3><p>Click <strong>▶ Start</strong> to begin fetching from bioRxiv.</p>';
+    }
+    return;
+  }
+
+  emptyMsg.style.display = 'none';
+
+  // Show up to 8 papers at a time
+  const visible = buffer.slice(0, 8);
+  list.innerHTML = '';
+
+  visible.forEach((p, i) => {
+    const card = document.createElement('div');
+    card.className = 'paper-card';
+    card.dataset.doi = p.doi;
+    card.id = 'card-' + i;
+
+    if (i === focusedIdx && focusedIdx < visible.length) {
+      card.classList.add('focused');
+    }
+
+    const url = biorxivUrl(p.doi);
+    const abstract = p.abstract || '';
+    const isLong = abstract.length > 700;
+    const abstractHtml = isLong
+      ? `<div class="abstract">${esc(abstract)}</div><button class="abstract-toggle" onclick="toggleAbstract(this)">📖 Expand</button>`
+      : `<div class="abstract" style="max-height:none">${esc(abstract)}</div>`;
+
+    card.innerHTML = `
+      <div class="card-top">
+        <div class="title">
+          <a href="${url}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${esc(p.title)}</a>
+        </div>
+      </div>
+      <div class="meta">
+        <span>📅 ${fmtDate(p.date)}</span>
+        <span>📂 ${esc(p.category || '—')}</span>
+        <span style="font-size:0.65rem">${p.doi}</span>
+      </div>
+      ${abstractHtml}
+      <div class="actions">
+        <button class="btn btn-success btn-sm" onclick="labelAndNext('${p.doi.replace(/'/g, "\\'")}', true)">👍 Yes</button>
+        <button class="btn btn-danger btn-sm" onclick="labelAndNext('${p.doi.replace(/'/g, "\\'")}', false)">👎 No</button>
+        <button class="btn btn-outline btn-sm" onclick="labelAndNext('${p.doi.replace(/'/g, "\\'")}', null)">⏭ Skip</button>
+      </div>
+    `;
+    list.appendChild(card);
+  });
+
+  // "N more in buffer" indicator
+  if (buffer.length > 8) {
+    const more = document.createElement('div');
+    more.style.cssText = 'text-align:center;font-size:0.75rem;color:var(--muted);padding:0.5rem';
+    more.textContent = `… and ${buffer.length - 8} more in buffer`;
+    list.appendChild(more);
+  }
+
+  // Ensure focus is in range
+  if (focusedIdx >= visible.length) focusedIdx = Math.max(0, visible.length - 1);
+}
+
+function updateStatus() {
+  const el = document.getElementById('fetchStatus');
+  if (fetchState === 'fetching') {
+    const prog = totalAvailable
+      ? `${totalFetched} / ${totalAvailable} papers (page ${totalPages + 1})`
+      : `${totalFetched} papers (page ${totalPages + 1})`;
+    el.innerHTML = `<span class="live-dot fetching"></span> ${prog}`;
+  } else if (fetchState === 'done') {
+    el.innerHTML = `<span class="live-dot done"></span> Done — ${totalFetched} papers fetched`;
+  } else {
+    el.innerHTML = `<span class="live-dot idle"></span> Idle`;
+  }
+}
+
+// ── Labeling ────────────────────────────────────────────────────────────
+function labelAndNext(doi, val) {
+  const paper = buffer.find(p => p.doi === doi);
+  if (!paper) return;
+  setLabel(doi, val, paper);
+
+  const idx = buffer.indexOf(paper);
+
+  // Animate removal if card is in the visible range (first 8)
+  const card = idx < 8 ? document.getElementById('card-' + idx) : null;
+  if (card) {
+    card.classList.add('removing');
+    const finalize = () => {
+      // Re-find by DOI (index may have shifted from other rapid labels)
+      const cur = buffer.findIndex(p => p.doi === doi);
+      if (cur >= 0) buffer.splice(cur, 1);
+      focusedIdx = Math.min(focusedIdx, Math.max(0, buffer.length - 1));
+      renderPaperList();
+      updateStatus();
+    };
+    card.addEventListener('transitionend', finalize, { once: true });
+    setTimeout(finalize, 350); // fallback if transition doesn't fire
+  } else {
+    buffer.splice(idx, 1);
+    focusedIdx = Math.min(focusedIdx, Math.max(0, buffer.length - 1));
+    renderPaperList();
+    updateStatus();
+  }
+}
+
+function toggleAbstract(btn) {
+  const div = btn.previousElementSibling;
+  if (div.classList.contains('expanded')) {
+    div.classList.remove('expanded');
+    btn.textContent = '📖 Expand';
+  } else {
+    div.classList.add('expanded');
+    btn.textContent = '📕 Collapse';
+  }
+}
+
+// ── Keyboard ────────────────────────────────────────────────────────────
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+  if (document.querySelector('.modal-overlay.open')) return;
+  if (buffer.length === 0) return;
+
+  const visible = Math.min(buffer.length, 8);
+
+  if (e.key === 'j' || e.key === 'ArrowDown') {
+    e.preventDefault();
+    focusedIdx = Math.min(focusedIdx + 1, visible - 1);
+    renderPaperList();
+  } else if (e.key === 'k' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    focusedIdx = Math.max(focusedIdx - 1, 0);
+    renderPaperList();
+  } else if (e.key === 'y') {
+    e.preventDefault();
+    if (focusedIdx < buffer.length) labelAndNext(buffer[focusedIdx].doi, true);
+  } else if (e.key === 'n') {
+    e.preventDefault();
+    if (focusedIdx < buffer.length) labelAndNext(buffer[focusedIdx].doi, false);
+  } else if (e.key === 's') {
+    e.preventDefault();
+    if (focusedIdx < buffer.length) labelAndNext(buffer[focusedIdx].doi, null);
+  }
+});
+
+// ── Export / Import ─────────────────────────────────────────────────────
+function buildExportData() {
+  const labels = loadLabels();
+  const out = [];
+  for (const [doi, lab] of Object.entries(labels)) {
+    out.push({
+      doi,
+      interesting: lab.v,
+      labeled_at: lab.ts,
+      title: lab.title || '',
+      abstract: lab.abstract || '',
+      category: lab.category || '',
+      date: lab.date || '',
+    });
+  }
+  return out;
+}
+
+function showExportModal() {
+  const data = buildExportData();
+  document.getElementById('exportText').value = JSON.stringify(data, null, 2);
+  document.getElementById('exportModal').classList.add('open');
+}
+function closeExportModal() {
+  document.getElementById('exportModal').classList.remove('open');
+}
+function downloadExport() {
+  const data = buildExportData();
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `biorxiv-labels-${new Date().toISOString().slice(0,10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  closeExportModal();
+}
+
+function showImportModal() {
+  document.getElementById('importText').value = '';
+  document.getElementById('importFile').value = '';
+  document.getElementById('importModal').classList.add('open');
+}
+function closeImportModal() {
+  document.getElementById('importModal').classList.remove('open');
+}
+function handleImportFile(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    document.getElementById('importText').value = reader.result;
+  };
+  reader.readAsText(file);
+}
+function doImport() {
+  const text = document.getElementById('importText').value.trim();
+  if (!text) return;
+  try {
+    const data = JSON.parse(text);
+    const labels = loadLabels();
+    let imported = 0;
+    for (const item of data) {
+      if (!item.doi) continue;
+      if (item.interesting !== undefined && item.interesting !== null) {
+        labels[item.doi] = {
+          v: item.interesting,
+          ts: item.labeled_at || new Date().toISOString(),
+          title: item.title || '',
+          abstract: item.abstract || '',
+          category: item.category || '',
+          date: item.date || '',
+        };
+        imported++;
+      }
+    }
+    saveLabels(labels);
+    // Remove newly labeled papers from buffer
+    buffer = buffer.filter(p => !labels[p.doi]);
+    closeImportModal();
+    renderPaperList();
+    updateStatus();
+    alert(`Imported ${imported} labels.`);
+  } catch (err) {
+    alert('Invalid JSON: ' + err.message);
+  }
+}
+
+// ── Migration from old formats ──────────────────────────────────────────
+function migrateOldLabels() {
+  // v1 format: {doi: {interesting: bool, labeled_at: str}}
+  const v1 = localStorage.getItem('biorxiv_labels');
+  if (v1) {
+    try {
+      const old = JSON.parse(v1);
+      const labels = loadLabels();
+      let n = 0;
+      for (const [doi, val] of Object.entries(old)) {
+        if (!labels[doi]) {
+          labels[doi] = { v: val?.interesting ?? val, ts: val?.labeled_at || new Date().toISOString(), title: '', abstract: '', category: '', date: '' };
+          n++;
+        }
+      }
+      if (n > 0) { saveLabels(labels); }
+      localStorage.removeItem('biorxiv_labels');
+      console.log('Migrated', n, 'v1 labels');
+    } catch { /* ignore */ }
+  }
+  // v2 format: {doi: {v: bool, ts: str}} (no paper metadata)
+  const v2 = localStorage.getItem('biorxiv_labels_v2');
+  if (v2) {
+    try {
+      const old = JSON.parse(v2);
+      const labels = loadLabels();
+      let n = 0;
+      for (const [doi, val] of Object.entries(old)) {
+        if (!labels[doi]) {
+          labels[doi] = { v: val?.v ?? val, ts: val?.ts || new Date().toISOString(), title: '', abstract: '', category: '', date: '' };
+          n++;
+        }
+      }
+      if (n > 0) { saveLabels(labels); }
+      localStorage.removeItem('biorxiv_labels_v2');
+      console.log('Migrated', n, 'v2 labels');
+    } catch { /* ignore */ }
+  }
+}
+
+// ── Pause / Resume ──────────────────────────────────────────────────────
+function togglePause() {
+  if (fetchState === 'fetching') {
+    stopFetching();
+    document.getElementById('btnPause').textContent = '▶ Resume';
+    document.getElementById('btnPause').style.display = '';
+  } else {
+    document.getElementById('btnPause').textContent = '⏸ Pause';
+    startFetching();
+  }
+}
+
+function restartFetch() {
+  if (fetchState === 'fetching') {
+    if (fetchAbort) fetchAbort.abort();
+  }
+  buffer = [];
+  totalFetched = 0;
+  totalPages = 0;
+  totalAvailable = null;
+  renderPaperList();
+  startFetching();
+}
+
+// ── Init ─────────────────────────────────────────────────────────────────
+function init() {
+  migrateOldLabels();
+  // Free up space from old cache formats
+  for (const key of ['biorxiv_cache_v2', 'biorxiv_papers_cache', 'biorxiv_labels_v2', 'biorxiv_labels']) {
+    try { localStorage.removeItem(key); } catch { /* ignore */ }
+  }
+  buffer = [];
+  totalFetched = 0;
+  renderPaperList();
+  updateStatus();
+
+  // Auto-start fetching — live feed from the moment the page opens
+  startFetching();
+}
+
+// Click on a card to focus it
+document.getElementById('paperList').addEventListener('click', (e) => {
+  const card = e.target.closest('.paper-card');
+  if (!card) return;
+  if (e.target.closest('button') || e.target.closest('a')) return; // don't intercept buttons/links
+  const idx = parseInt(card.id.replace('card-', ''));
+  if (!isNaN(idx) && idx < buffer.length) {
+    focusedIdx = idx;
+    renderPaperList();
+  }
+});
+
+// Close modals on overlay click
+document.querySelectorAll('.modal-overlay').forEach(overlay => {
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) overlay.classList.remove('open');
+  });
+});
+
+init();
+</script>
+
+</body>
+</html>
