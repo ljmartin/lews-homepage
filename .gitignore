@@ -13,3 +13,5 @@ lightpanda
 __pycache__/
 
 # docs/data/digest.json IS committed (it's what GitHub Pages serves).
+
+.DS_STORE
